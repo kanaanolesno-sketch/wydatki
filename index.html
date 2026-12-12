@@ -56,6 +56,19 @@
   #kontoBox { display:none; background:#fff; border:1px solid var(--line); border-radius:14px; padding:4px 14px 14px; margin-top:10px; }
   #kontoBox label.f { margin-top:12px; }
   .hint { font-size:13px; color:var(--muted); margin-top:6px; }
+  #saldoBox { display:none; margin-top:8px; padding:10px 12px; border-radius:12px; background:#fff;
+    border:1px solid var(--line); font-size:14px; line-height:1.5; color:var(--muted); }
+  #saldoBox b { color:var(--navy); }
+  #saldoBox .minus { color:var(--err); }
+  #saldoBox .po { margin-top:4px; padding-top:4px; border-top:1px dashed var(--line); }
+  #ostrz { display:none; position:fixed; inset:0; background:rgba(20,36,63,.55); z-index:50;
+    align-items:center; justify-content:center; padding:16px; }
+  #ostrz .karta { background:#fff; border-radius:18px; padding:22px 18px 16px; max-width:380px; width:100%; text-align:center; }
+  #ostrz .ik { font-size:40px; line-height:1; }
+  #ostrz h3 { margin:8px 0 6px; color:var(--err); font-size:20px; }
+  #ostrz p { margin:0; color:var(--ink); font-size:15px; line-height:1.5; }
+  #ostrz button.main { margin-top:18px; }
+  #ostrz button.drugi { width:100%; margin-top:8px; padding:13px; font-size:16px; background:none; border:0; color:var(--muted); }
   #instal { display:none; background:var(--sage-soft); border:1px solid #c3d3c3; border-radius:14px; padding:14px; margin-top:14px; }
   #instal b { color:var(--navy); }
   #instal p { margin:6px 0 0; font-size:14px; color:var(--ink); line-height:1.45; }
@@ -89,6 +102,7 @@
 
     <label class="f" for="dzial">2. Dział <span class="req">*</span></label>
     <select id="dzial"><option value="">— wybierz —</option></select>
+    <div id="saldoBox" aria-live="polite"></div>
 
     <label class="f" for="co">3. Co? <span class="req">*</span></label>
     <input id="co" placeholder="np. kawa i mleko do kawiarni">
@@ -132,6 +146,16 @@
   </div>
 </main>
 
+<div id="ostrz" role="dialog" aria-modal="true" aria-labelledby="ostrzTyt">
+  <div class="karta">
+    <div class="ik">⚠️</div>
+    <h3 id="ostrzTyt">Budżet przekroczony</h3>
+    <p id="ostrzTxt"></p>
+    <button class="main" type="button" id="ostrzOk">Rozumiem, wyślij</button>
+    <button class="drugi" type="button" id="ostrzWroc">Wróć</button>
+  </div>
+</div>
+
 <script>
   var API = 'https://script.google.com/macros/s/AKfycbxHXrhkmwV4Y9ybXnvGY5wH2S5B1kdKcJ2LuENh7tBCAGAXys_yPxS7yaet4cYS5xBw/exec';
   var DZIALY_ZAPASOWE = ['Kawiarnia','Dzieci','Młodzieża','Kobiet','Technika','Sprzątania','Przywitanie','Inne'];
@@ -151,6 +175,42 @@
   fetch(API + '?akcja=dzialy').then(function (r) { return r.json(); }).then(function (j) {
     if (j && j.ok && j.dzialy && j.dzialy.length) { ustawDzialy(j.dzialy); store('dzialy', JSON.stringify(j.dzialy)); }
   }).catch(function () {});
+
+  // ---- Saldo budżetu działu (na dziś, z arkusza Finanse Kościoła) ----
+  var saldo = null, saldoNr = 0;
+  function zl(x) { return x.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' zł'; }
+  function pokazSaldo() {
+    var box = $('saldoBox');
+    if (!saldo) return;
+    var html = 'Budżet działu <b>' + saldo.dzial + '</b> – ' + saldo.miesiac + ': ' + zl(saldo.budzet) +
+      '<br>Saldo na dziś: <b class="' + (saldo.saldo < 0 ? 'minus' : '') + '">' + zl(saldo.saldo) + '</b>';
+    var k = parseFloat(($('kwota').value || '').replace(/\s/g, '').replace(',', '.'));
+    if (k > 0) {
+      var po = Math.round((saldo.saldo - k) * 100) / 100;
+      html += '<div class="po">Po tym zakupie: <b class="' + (po < 0 ? 'minus' : '') + '">' + zl(po) + '</b>' +
+        (po < 0 ? ' <span class="minus">⚠ ponad budżet</span>' : '') + '</div>';
+    }
+    box.innerHTML = html; box.style.display = 'block';
+  }
+  function pobierzSaldo() {
+    var d = $('dzial').value, box = $('saldoBox'), nr = ++saldoNr;
+    saldo = null; box.style.display = 'none';
+    if (!d) return;
+    box.innerHTML = 'Sprawdzam budżet działu…'; box.style.display = 'block';
+    fetch(API + '?akcja=saldo&dzial=' + encodeURIComponent(d) + '&t=' + Date.now())
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (nr !== saldoNr) return;
+        if (j && j.ok && !j.brak && typeof j.saldo === 'number') { saldo = j; pokazSaldo(); }
+        else box.style.display = 'none';
+      })
+      .catch(function () { if (nr === saldoNr) box.style.display = 'none'; });
+  }
+  $('dzial').addEventListener('change', pobierzSaldo);
+  var potwierdzono = false;
+  $('ostrzOk').onclick = function () { $('ostrz').style.display = 'none'; potwierdzono = true; $('wyslij').click(); };
+  $('ostrzWroc').onclick = function () { $('ostrz').style.display = 'none'; potwierdzono = false; };
+  $('kwota').addEventListener('input', pokazSaldo);
 
   function dzis() { var t = new Date(); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); return t.toISOString().slice(0, 10); }
   $('data').value = dzis();
@@ -222,6 +282,18 @@
       (naKonto && !kontoOk(dane.konto)) ? 'Numer konta jest nieprawidłowy. Sprawdź cyfry (26 cyfr).' :
       !dane.zdjecie ? 'Dodaj zdjęcie paragonu.' : '';
     if (blad) { $('msg').textContent = blad; return; }
+    // ostrzeżenie: zakup większy niż saldo budżetu działu
+    var kw = parseFloat(dane.kwota.replace(/\s/g, '').replace(',', '.'));
+    if (saldo && saldo.dzial === dane.dzial && kw > saldo.saldo) {
+      if (!potwierdzono) {
+        $('ostrzTxt').innerHTML = 'Dział <b>' + saldo.dzial + '</b> – saldo na dziś: <b>' + zl(saldo.saldo) + '</b>.<br>' +
+          'Ten zakup: <b>' + zl(kw) + '</b>.<br>Po zakupie: <b style="color:var(--err)">' + zl(Math.round((saldo.saldo - kw) * 100) / 100) + '</b>.';
+        $('ostrz').style.display = 'flex';
+        return;
+      }
+      dane.przekroczony = saldo.saldo;
+    }
+    potwierdzono = false;
     $('msg').textContent = ''; $('wyslij').disabled = true; $('wyslij').textContent = 'Wysyłanie…';
     store('kto', dane.kto);
     if (naKonto) { store('bank', dane.bank); store('konto', dane.konto); }
@@ -237,6 +309,7 @@
 
   $('nowy').onclick = function () {
     $('co').value = ''; $('kwota').value = ''; $('dzial').value = ''; $('data').value = dzis();
+    saldo = null; saldoNr++; $('saldoBox').style.display = 'none';
     [].forEach.call(document.querySelectorAll('input[name=zwrot]'), function (r) { r.checked = false; });
     [].forEach.call($('seg').querySelectorAll('label'), function (l) { l.classList.remove('on'); });
     pokazKonto();
