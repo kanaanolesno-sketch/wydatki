@@ -102,7 +102,6 @@
 
     <label class="f" for="dzial">2. Dział <span class="req">*</span></label>
     <select id="dzial"><option value="">— wybierz —</option></select>
-    <div id="saldoBox" aria-live="polite"></div>
 
     <label class="f" for="co">3. Co? <span class="req">*</span></label>
     <input id="co" placeholder="np. kawa i mleko do kawiarni">
@@ -112,6 +111,7 @@
 
     <label class="f" for="kwota">5. Kwota (zł) <span class="req">*</span></label>
     <input id="kwota" inputmode="decimal" placeholder="0,00">
+    <div id="saldoBox" aria-live="polite"></div>
 
     <label class="f">6. Zwrot pieniędzy <span class="req">*</span></label>
     <div class="seg" id="seg">
@@ -181,7 +181,8 @@
   function zl(x) { return x.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' zł'; }
   function pokazSaldo() {
     var box = $('saldoBox');
-    if (!saldo) return;
+    var k0 = parseFloat(($('kwota').value || '').replace(/\s/g, '').replace(',', '.'));
+    if (!saldo || !(k0 > 0)) { box.style.display = 'none'; return; } // pokazujemy dopiero po wpisaniu kwoty
     var html = 'Budżet działu <b>' + saldo.dzial + '</b> – ' + saldo.miesiac + ': ' + zl(saldo.budzet) +
       '<br>Saldo na dziś: <b class="' + (saldo.saldo < 0 ? 'minus' : '') + '">' + zl(saldo.saldo) + '</b>';
     var k = parseFloat(($('kwota').value || '').replace(/\s/g, '').replace(',', '.'));
@@ -196,7 +197,6 @@
     var d = $('dzial').value, box = $('saldoBox'), nr = ++saldoNr;
     saldo = null; box.style.display = 'none';
     if (!d) return;
-    box.innerHTML = 'Sprawdzam budżet działu…'; box.style.display = 'block';
     fetch(API + '?akcja=saldo&dzial=' + encodeURIComponent(d) + '&t=' + Date.now())
       .then(function (r) { return r.json(); })
       .then(function (j) {
